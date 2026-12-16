@@ -2,6 +2,10 @@
 
 namespace App\Providers;
 
+use App\Domain\Attendance\Models\AttendanceEvidence;
+use App\Domain\Attendance\Models\AttendanceRecord;
+use App\Domain\Attendance\Policies\AttendanceEvidencePolicy;
+use App\Domain\Attendance\Policies\AttendanceRecordPolicy;
 use App\Domain\Employees\Models\Employee;
 use App\Domain\Employees\Models\EmployeeDevice;
 use App\Domain\Employees\Models\EmploymentRecord;
@@ -18,7 +22,14 @@ use App\Domain\Organization\Policies\DepartmentPolicy;
 use App\Domain\Organization\Policies\HolidayPolicy;
 use App\Domain\Organization\Policies\PositionPolicy;
 use App\Domain\Organization\Policies\WorkLocationPolicy;
+use App\Domain\Scheduling\Models\EmployeeSchedule;
+use App\Domain\Scheduling\Models\Shift;
+use App\Domain\Scheduling\Policies\EmployeeSchedulePolicy;
+use App\Domain\Scheduling\Policies\ShiftPolicy;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Sanctum\PersonalAccessToken;
 use Laravel\Sanctum\Sanctum;
@@ -46,6 +57,20 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Employee::class, EmployeePolicy::class);
         Gate::policy(EmploymentRecord::class, EmploymentRecordPolicy::class);
         Gate::policy(EmployeeDevice::class, EmployeeDevicePolicy::class);
+        Gate::policy(Shift::class, ShiftPolicy::class);
+        Gate::policy(EmployeeSchedule::class, EmployeeSchedulePolicy::class);
+        Gate::policy(AttendanceRecord::class, AttendanceRecordPolicy::class);
+        Gate::policy(AttendanceEvidence::class, AttendanceEvidencePolicy::class);
+
+        RateLimiter::for('login', function (Request $request): Limit {
+            $identifier = strtolower((string) $request->input('identifier', $request->input('email', '')));
+
+            return Limit::perMinute(5)->by($request->ip().'|'.$identifier);
+        });
+
+        RateLimiter::for('attendance-punch', function (Request $request): Limit {
+            return Limit::perMinute(10)->by((string) ($request->user()?->id ?? $request->ip()));
+        });
 
         Sanctum::authenticateAccessTokensUsing(
             static function (PersonalAccessToken $accessToken, bool $isValid): bool {
