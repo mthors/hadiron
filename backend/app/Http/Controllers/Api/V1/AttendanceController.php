@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Domain\Attendance\Actions\RecordAttendanceAction;
 use App\Domain\Attendance\Enums\AttendanceEventType;
+use App\Domain\Attendance\Enums\ValidationStatus;
 use App\Domain\Attendance\Models\AttendanceRecord;
 use App\Domain\Attendance\Services\AttendanceNonceService;
 use App\Domain\Organization\Models\Company;
@@ -30,20 +31,45 @@ class AttendanceController extends ApiController
         $timezone = Company::query()->value('timezone') ?? 'Asia/Jakarta';
         $todayLocal = CarbonImmutable::now($timezone)->toDateString();
 
+        $acceptedStatuses = [
+            ValidationStatus::ACCEPTED->value,
+            ValidationStatus::ACCEPTED_FLAGGED->value,
+        ];
+
         $schedule = EmployeeSchedule::query()
             ->where('employee_id', $employee->id)
-            ->where('work_date', $todayLocal)
             ->where('schedule_status', ScheduleStatus::PUBLISHED->value)
+            ->where('work_date', '<=', $todayLocal)
+            ->whereHas('attendanceEvents', function ($query) use ($acceptedStatuses): void {
+                $query->where('event_type', AttendanceEventType::CLOCK_IN->value)
+                    ->whereIn('validation_status', $acceptedStatuses);
+            })
+            ->whereDoesntHave('attendanceEvents', function ($query) use ($acceptedStatuses): void {
+                $query->where('event_type', AttendanceEventType::CLOCK_OUT->value)
+                    ->whereIn('validation_status', $acceptedStatuses);
+            })
             ->with(['shift', 'workLocation'])
+            ->orderByDesc('work_date')
             ->first();
+
+        if ($schedule === null) {
+            $schedule = EmployeeSchedule::query()
+                ->where('employee_id', $employee->id)
+                ->where('work_date', $todayLocal)
+                ->where('schedule_status', ScheduleStatus::PUBLISHED->value)
+                ->with(['shift', 'workLocation'])
+                ->first();
+        }
+
+        $targetWorkDate = $schedule?->work_date->toDateString() ?? $todayLocal;
 
         $record = AttendanceRecord::query()
             ->where('employee_id', $employee->id)
-            ->where('work_date', $todayLocal)
+            ->where('work_date', $targetWorkDate)
             ->first();
 
         return $this->success([
-            'work_date' => $todayLocal,
+            'work_date' => $targetWorkDate,
             'timezone' => $timezone,
             'challenge_nonce' => $nonceService->generate($employee->id),
             'schedule' => $schedule === null ? null : [

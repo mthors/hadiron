@@ -3,10 +3,16 @@
 use App\Http\Controllers\Api\V1\AttendanceController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\DeviceController;
+use App\Http\Controllers\Api\V1\EmployeeController;
 use App\Http\Controllers\Api\V1\EvidenceController;
+use App\Http\Controllers\Api\V1\ServerInfoController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->name('api.v1.')->group(function () {
+    Route::get('/server-info', ServerInfoController::class)
+        ->middleware('throttle:server-info')
+        ->name('server-info');
+
     Route::post('/auth/login', [AuthController::class, 'login'])
         ->middleware('throttle:login')
         ->name('auth.login');
@@ -27,6 +33,9 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::post('/attendance/clock-in', [AttendanceController::class, 'clockIn'])->name('attendance.clock-in');
             Route::post('/attendance/clock-out', [AttendanceController::class, 'clockOut'])->name('attendance.clock-out');
         });
+
+        Route::get('/employee/profile', [EmployeeController::class, 'profile'])->name('employee.profile');
+        Route::get('/employee/schedule', [EmployeeController::class, 'schedule'])->name('employee.schedule');
 
         Route::get('/evidence/{evidence}/view', [EvidenceController::class, 'view'])
             ->middleware('signed')

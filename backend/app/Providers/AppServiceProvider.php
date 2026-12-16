@@ -72,6 +72,10 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(10)->by((string) ($request->user()?->id ?? $request->ip()));
         });
 
+        RateLimiter::for('server-info', function (Request $request): Limit {
+            return Limit::perMinute(30)->by($request->ip());
+        });
+
         Sanctum::authenticateAccessTokensUsing(
             static function (PersonalAccessToken $accessToken, bool $isValid): bool {
                 if (! $isValid) {
