@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\AttendanceAdjustments;
 
+use App\Domain\Attendance\Enums\AdjustmentStatus;
 use App\Domain\Attendance\Models\AttendanceAdjustment;
 use App\Filament\Resources\AttendanceAdjustments\Pages\ListAttendanceAdjustments;
 use App\Filament\Resources\AttendanceAdjustments\Pages\ViewAttendanceAdjustment;
@@ -14,12 +15,33 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
+use UnitEnum;
 
 class AttendanceAdjustmentResource extends Resource
 {
     protected static ?string $model = AttendanceAdjustment::class;
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedAdjustmentsHorizontal;
+    protected static string|UnitEnum|null $navigationGroup = 'Attendance & Time';
+
+    protected static ?string $navigationLabel = 'Adjustments';
+
+    protected static ?int $navigationSort = 2;
+
+    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-pencil-square';
+
+    public static function getNavigationBadge(): ?string
+    {
+        $count = static::getEloquentQuery()
+            ->where('status', AdjustmentStatus::PENDING->value)
+            ->count();
+
+        return $count > 0 ? (string) $count : null;
+    }
+
+    public static function getNavigationBadgeColor(): ?string
+    {
+        return 'warning';
+    }
 
     public static function getEloquentQuery(): Builder
     {

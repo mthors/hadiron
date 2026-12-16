@@ -11,14 +11,19 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
+use UnitEnum;
 
 class ReportExportResource extends Resource
 {
     protected static ?string $model = ReportExport::class;
 
-    protected static ?string $navigationLabel = 'Reports & Exports';
+    protected static string|UnitEnum|null $navigationGroup = 'Reports & System';
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedDocumentArrowDown;
+    protected static ?string $navigationLabel = 'Report Exports';
+
+    protected static ?int $navigationSort = 1;
+
+    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-arrow-down-tray';
 
     public static function getEloquentQuery(): Builder
     {

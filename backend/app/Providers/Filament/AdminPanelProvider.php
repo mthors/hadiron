@@ -6,6 +6,7 @@ use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
+use Filament\Navigation\NavigationGroup;
 use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
@@ -27,7 +28,18 @@ class AdminPanelProvider extends PanelProvider
             ->default()
             ->id('admin')
             ->path('admin')
+            ->brandName('Hadiron')
             ->login()
+            ->sidebarCollapsibleOnDesktop()
+            ->navigationGroups([
+                NavigationGroup::make('Attendance & Time'),
+                NavigationGroup::make('Requests & Leave'),
+                NavigationGroup::make('People & Organization')
+                    ->collapsible(),
+                NavigationGroup::make('Reports & System')
+                    ->collapsible()
+                    ->collapsed(),
+            ])
             ->colors([
                 'primary' => Color::Amber,
             ])

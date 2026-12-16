@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\OvertimeRequests;
 
+use App\Domain\Overtime\Enums\OvertimeRequestStatus;
 use App\Domain\Overtime\Models\OvertimeRequest;
 use App\Filament\Resources\OvertimeRequests\Pages\ListOvertimeRequests;
 use App\Filament\Resources\OvertimeRequests\Pages\ViewOvertimeRequest;
@@ -14,12 +15,33 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
+use UnitEnum;
 
 class OvertimeRequestResource extends Resource
 {
     protected static ?string $model = OvertimeRequest::class;
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedClock;
+    protected static string|UnitEnum|null $navigationGroup = 'Requests & Leave';
+
+    protected static ?string $navigationLabel = 'Overtime Requests';
+
+    protected static ?int $navigationSort = 2;
+
+    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-bolt';
+
+    public static function getNavigationBadge(): ?string
+    {
+        $count = static::getEloquentQuery()
+            ->where('status', OvertimeRequestStatus::PENDING->value)
+            ->count();
+
+        return $count > 0 ? (string) $count : null;
+    }
+
+    public static function getNavigationBadgeColor(): ?string
+    {
+        return 'warning';
+    }
 
     public static function getEloquentQuery(): Builder
     {
