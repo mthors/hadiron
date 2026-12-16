@@ -6,6 +6,7 @@ use App\Domain\Audit\Enums\ApprovalActionType;
 use App\Domain\Audit\Enums\ApprovalRequestType;
 use App\Domain\Audit\Models\ApprovalAction;
 use App\Domain\Audit\Services\AuditLoggerService;
+use App\Domain\Notifications\Notifications\OvertimeReviewedNotification;
 use App\Domain\Overtime\Enums\OvertimeRecordStatus;
 use App\Domain\Overtime\Enums\OvertimeRequestStatus;
 use App\Domain\Overtime\Models\OvertimeRecord;
@@ -25,7 +26,7 @@ class ReviewOvertimeRequestAction
     {
         $this->assertNotSelfApproval($overtimeRequest, $approver);
 
-        return DB::transaction(function () use ($overtimeRequest, $approver, $comments): OvertimeRequest {
+        $updated = DB::transaction(function () use ($overtimeRequest, $approver, $comments): OvertimeRequest {
             $locked = OvertimeRequest::query()
                 ->where('id', $overtimeRequest->id)
                 ->lockForUpdate()
@@ -62,13 +63,18 @@ class ReviewOvertimeRequestAction
 
             return $locked->refresh();
         });
+
+        $updated->loadMissing('employee.user');
+        $updated->employee?->user?->notify(new OvertimeReviewedNotification($updated));
+
+        return $updated;
     }
 
     public function reject(OvertimeRequest $overtimeRequest, User $approver, ?string $comments = null): OvertimeRequest
     {
         $this->assertNotSelfApproval($overtimeRequest, $approver);
 
-        return DB::transaction(function () use ($overtimeRequest, $approver, $comments): OvertimeRequest {
+        $updated = DB::transaction(function () use ($overtimeRequest, $approver, $comments): OvertimeRequest {
             $locked = OvertimeRequest::query()
                 ->where('id', $overtimeRequest->id)
                 ->lockForUpdate()
@@ -100,6 +106,11 @@ class ReviewOvertimeRequestAction
 
             return $locked->refresh();
         });
+
+        $updated->loadMissing('employee.user');
+        $updated->employee?->user?->notify(new OvertimeReviewedNotification($updated));
+
+        return $updated;
     }
 
     private function assertNotSelfApproval(OvertimeRequest $overtimeRequest, User $approver): void

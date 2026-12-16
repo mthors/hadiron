@@ -15,6 +15,8 @@ use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class OvertimeController extends ApiController
 {
@@ -113,6 +115,27 @@ class OvertimeController extends ApiController
         RecordOvertimePunchAction $action,
     ): JsonResponse {
         return $this->handlePunch($request, $overtimeRequest, $action, 'END');
+    }
+
+    public function evidence(OvertimeRequest $overtimeRequest, string $type): StreamedResponse
+    {
+        $overtimeRequest->loadMissing(['employee.department', 'overtimeRecord']);
+        Gate::authorize('view', $overtimeRequest);
+
+        $record = $overtimeRequest->overtimeRecord;
+        $metadata = match ($type) {
+            'start' => $record?->start_evidence_metadata,
+            'end' => $record?->end_evidence_metadata,
+            default => null,
+        };
+
+        $storagePath = is_array($metadata) ? ($metadata['storage_path'] ?? null) : null;
+
+        if (! is_string($storagePath) || ! Storage::disk('private')->exists($storagePath)) {
+            abort(404);
+        }
+
+        return Storage::disk('private')->response($storagePath);
     }
 
     private function handlePunch(

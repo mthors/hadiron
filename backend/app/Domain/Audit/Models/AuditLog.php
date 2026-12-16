@@ -39,4 +39,48 @@ class AuditLog extends Model
     {
         return $this->belongsTo(User::class, 'actor_user_id');
     }
+
+    /**
+     * @param  array<string, mixed>|null  $values
+     * @return array<string, mixed>|null
+     */
+    public static function maskValuesFor(?User $user, ?array $values): ?array
+    {
+        if ($values === null) {
+            return null;
+        }
+
+        if ($user !== null && $user->can('view_employee_salary')) {
+            return $values;
+        }
+
+        return self::maskSalaryRecursive($values);
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     * @return array<string, mixed>
+     */
+    private static function maskSalaryRecursive(array $values): array
+    {
+        $masked = [];
+
+        foreach ($values as $key => $value) {
+            if (is_string($key) && strtolower($key) === 'basic_salary') {
+                $masked[$key] = '[RESTRICTED]';
+
+                continue;
+            }
+
+            if (is_array($value)) {
+                $masked[$key] = self::maskSalaryRecursive($value);
+
+                continue;
+            }
+
+            $masked[$key] = $value;
+        }
+
+        return $masked;
+    }
 }

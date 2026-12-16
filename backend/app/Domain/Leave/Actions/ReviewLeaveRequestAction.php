@@ -11,6 +11,7 @@ use App\Domain\Audit\Services\AuditLoggerService;
 use App\Domain\Leave\Enums\LeaveRequestStatus;
 use App\Domain\Leave\Models\LeaveBalance;
 use App\Domain\Leave\Models\LeaveRequest;
+use App\Domain\Notifications\Notifications\LeaveReviewedNotification;
 use App\Domain\Organization\Models\Holiday;
 use App\Domain\Scheduling\Models\EmployeeSchedule;
 use App\Models\User;
@@ -29,7 +30,7 @@ class ReviewLeaveRequestAction
     {
         $this->assertNotSelfApproval($leaveRequest, $approver);
 
-        return DB::transaction(function () use ($leaveRequest, $approver, $comments): LeaveRequest {
+        $updated = DB::transaction(function () use ($leaveRequest, $approver, $comments): LeaveRequest {
             $locked = LeaveRequest::query()
                 ->where('id', $leaveRequest->id)
                 ->lockForUpdate()
@@ -114,13 +115,18 @@ class ReviewLeaveRequestAction
 
             return $locked->refresh();
         });
+
+        $updated->loadMissing('employee.user');
+        $updated->employee?->user?->notify(new LeaveReviewedNotification($updated));
+
+        return $updated;
     }
 
     public function reject(LeaveRequest $leaveRequest, User $approver, ?string $comments = null): LeaveRequest
     {
         $this->assertNotSelfApproval($leaveRequest, $approver);
 
-        return DB::transaction(function () use ($leaveRequest, $approver, $comments): LeaveRequest {
+        $updated = DB::transaction(function () use ($leaveRequest, $approver, $comments): LeaveRequest {
             $locked = LeaveRequest::query()
                 ->where('id', $leaveRequest->id)
                 ->lockForUpdate()
@@ -153,6 +159,11 @@ class ReviewLeaveRequestAction
 
             return $locked->refresh();
         });
+
+        $updated->loadMissing('employee.user');
+        $updated->employee?->user?->notify(new LeaveReviewedNotification($updated));
+
+        return $updated;
     }
 
     private function assertNotSelfApproval(LeaveRequest $leaveRequest, User $approver): void

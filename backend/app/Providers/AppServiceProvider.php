@@ -23,6 +23,9 @@ use App\Domain\Leave\Models\LeaveType;
 use App\Domain\Leave\Policies\LeaveBalancePolicy;
 use App\Domain\Leave\Policies\LeaveRequestPolicy;
 use App\Domain\Leave\Policies\LeaveTypePolicy;
+use App\Domain\Notifications\Contracts\PushNotificationDriverInterface;
+use App\Domain\Notifications\Drivers\FcmPushDriver;
+use App\Domain\Notifications\Drivers\NullPushDriver;
 use App\Domain\Organization\Models\Company;
 use App\Domain\Organization\Models\Department;
 use App\Domain\Organization\Models\Holiday;
@@ -37,6 +40,8 @@ use App\Domain\Overtime\Models\OvertimeRecord;
 use App\Domain\Overtime\Models\OvertimeRequest;
 use App\Domain\Overtime\Policies\OvertimeRecordPolicy;
 use App\Domain\Overtime\Policies\OvertimeRequestPolicy;
+use App\Domain\Reporting\Models\ReportExport;
+use App\Domain\Reporting\Policies\ReportExportPolicy;
 use App\Domain\Scheduling\Models\EmployeeSchedule;
 use App\Domain\Scheduling\Models\Shift;
 use App\Domain\Scheduling\Policies\EmployeeSchedulePolicy;
@@ -56,7 +61,16 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind(PushNotificationDriverInterface::class, function () {
+            $projectId = (string) config('services.fcm.project_id', '');
+            $credentials = (string) config('services.fcm.credentials', '');
+
+            if ($projectId !== '' && $credentials !== '') {
+                return new FcmPushDriver($projectId, $credentials);
+            }
+
+            return new NullPushDriver();
+        });
     }
 
     /**
@@ -83,6 +97,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(OvertimeRequest::class, OvertimeRequestPolicy::class);
         Gate::policy(OvertimeRecord::class, OvertimeRecordPolicy::class);
         Gate::policy(AuditLog::class, AuditLogPolicy::class);
+        Gate::policy(ReportExport::class, ReportExportPolicy::class);
 
         EmploymentRecord::observe(EmploymentRecordObserver::class);
 
