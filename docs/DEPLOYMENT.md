@@ -87,3 +87,40 @@ This guide covers deploying Hadiron on a Linux VPS using Docker (or Podman) with
 
 - **Upgrade:** Run `./infrastructure/scripts/deploy.sh` (enters maintenance mode, builds/starts containers, runs `migrate --force`, rebuilds caches, restarts queues, verifies config, exits maintenance mode, and checks `/health`).
 - **Rollback:** Check out the previous release tag, run `docker compose -f docker-compose.prod.yml up -d --build`, restore the pre-upgrade database backup if a destructive migration ran, and run `php artisan queue:restart`.
+
+## 7. Free Demo Deployment (Render + Neon + Upstash)
+
+For a portfolio showcase or free demo, deploy the single-container image on **Render** (Docker Web Service) paired with **Neon** (PostgreSQL) and **Upstash** (Redis):
+
+1. **Render Web Service (Docker):**
+   - Dockerfile path: `infrastructure/docker/render/Dockerfile`
+   - Docker build context: `.` (repository root)
+   - Health check path: `/health`
+2. **Environment Variables on Render:**
+   ```env
+   APP_NAME=Hadiron
+   APP_ENV=production
+   APP_DEBUG=false
+   APP_KEY=base64:YOUR_GENERATED_KEY
+   APP_URL=https://your-service.onrender.com
+   APP_TIMEZONE=UTC
+   HADIRON_DEMO_MODE=true
+
+   DB_CONNECTION=pgsql
+   DB_HOST=your-neon-host.neon.tech
+   DB_PORT=5432
+   DB_DATABASE=neondb
+   DB_USERNAME=neondb_owner
+   DB_PASSWORD=YOUR_NEON_PASSWORD
+   DB_SSLMODE=require
+
+   REDIS_CLIENT=phpredis
+   REDIS_URL=rediss://default:YOUR_UPSTASH_TOKEN@your-upstash-host.upstash.io:6379
+   REDIS_SCHEME=tls
+
+   SESSION_DRIVER=redis
+   SESSION_SECURE_COOKIE=true
+   CACHE_STORE=redis
+   QUEUE_CONNECTION=sync
+   ```
+   > **Note:** Render's free tier has an ephemeral disk and no separate background worker process. Setting `HADIRON_DEMO_MODE=true` automatically runs `DemoSeeder` on startup to regenerate placeholder demo selfies, and `QUEUE_CONNECTION=sync` executes exports and notifications inline.
