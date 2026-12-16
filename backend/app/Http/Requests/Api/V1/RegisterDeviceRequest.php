@@ -17,6 +17,7 @@ class RegisterDeviceRequest extends FormRequest
             'device_identifier' => ['required', 'string', 'max:255'],
             'platform' => ['required', 'in:android,ios'],
             'device_name' => ['required', 'string', 'max:255'],
+            'fcm_token' => ['nullable', 'string', 'max:512'],
         ];
     }
 }

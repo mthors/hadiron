@@ -2,16 +2,30 @@
 
 namespace App\Providers;
 
+use App\Domain\Attendance\Models\AttendanceAdjustment;
 use App\Domain\Attendance\Models\AttendanceEvidence;
 use App\Domain\Attendance\Models\AttendanceRecord;
+use App\Domain\Attendance\Policies\AttendanceAdjustmentPolicy;
 use App\Domain\Attendance\Policies\AttendanceEvidencePolicy;
 use App\Domain\Attendance\Policies\AttendanceRecordPolicy;
+use App\Domain\Audit\Models\AuditLog;
+use App\Domain\Audit\Policies\AuditLogPolicy;
 use App\Domain\Employees\Models\Employee;
 use App\Domain\Employees\Models\EmployeeDevice;
 use App\Domain\Employees\Models\EmploymentRecord;
+use App\Domain\Employees\Observers\EmploymentRecordObserver;
 use App\Domain\Employees\Policies\EmployeeDevicePolicy;
 use App\Domain\Employees\Policies\EmployeePolicy;
 use App\Domain\Employees\Policies\EmploymentRecordPolicy;
+use App\Domain\Leave\Models\LeaveBalance;
+use App\Domain\Leave\Models\LeaveRequest;
+use App\Domain\Leave\Models\LeaveType;
+use App\Domain\Leave\Policies\LeaveBalancePolicy;
+use App\Domain\Leave\Policies\LeaveRequestPolicy;
+use App\Domain\Leave\Policies\LeaveTypePolicy;
+use App\Domain\Notifications\Contracts\PushNotificationDriverInterface;
+use App\Domain\Notifications\Drivers\FcmPushDriver;
+use App\Domain\Notifications\Drivers\NullPushDriver;
 use App\Domain\Organization\Models\Company;
 use App\Domain\Organization\Models\Department;
 use App\Domain\Organization\Models\Holiday;
@@ -22,6 +36,12 @@ use App\Domain\Organization\Policies\DepartmentPolicy;
 use App\Domain\Organization\Policies\HolidayPolicy;
 use App\Domain\Organization\Policies\PositionPolicy;
 use App\Domain\Organization\Policies\WorkLocationPolicy;
+use App\Domain\Overtime\Models\OvertimeRecord;
+use App\Domain\Overtime\Models\OvertimeRequest;
+use App\Domain\Overtime\Policies\OvertimeRecordPolicy;
+use App\Domain\Overtime\Policies\OvertimeRequestPolicy;
+use App\Domain\Reporting\Models\ReportExport;
+use App\Domain\Reporting\Policies\ReportExportPolicy;
 use App\Domain\Scheduling\Models\EmployeeSchedule;
 use App\Domain\Scheduling\Models\Shift;
 use App\Domain\Scheduling\Policies\EmployeeSchedulePolicy;
@@ -41,7 +61,16 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind(PushNotificationDriverInterface::class, function () {
+            $projectId = (string) config('services.fcm.project_id', '');
+            $credentials = (string) config('services.fcm.credentials', '');
+
+            if ($projectId !== '' && $credentials !== '') {
+                return new FcmPushDriver($projectId, $credentials);
+            }
+
+            return new NullPushDriver();
+        });
     }
 
     /**
@@ -61,6 +90,16 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(EmployeeSchedule::class, EmployeeSchedulePolicy::class);
         Gate::policy(AttendanceRecord::class, AttendanceRecordPolicy::class);
         Gate::policy(AttendanceEvidence::class, AttendanceEvidencePolicy::class);
+        Gate::policy(AttendanceAdjustment::class, AttendanceAdjustmentPolicy::class);
+        Gate::policy(LeaveType::class, LeaveTypePolicy::class);
+        Gate::policy(LeaveBalance::class, LeaveBalancePolicy::class);
+        Gate::policy(LeaveRequest::class, LeaveRequestPolicy::class);
+        Gate::policy(OvertimeRequest::class, OvertimeRequestPolicy::class);
+        Gate::policy(OvertimeRecord::class, OvertimeRecordPolicy::class);
+        Gate::policy(AuditLog::class, AuditLogPolicy::class);
+        Gate::policy(ReportExport::class, ReportExportPolicy::class);
+
+        EmploymentRecord::observe(EmploymentRecordObserver::class);
 
         RateLimiter::for('login', function (Request $request): Limit {
             $identifier = strtolower((string) $request->input('identifier', $request->input('email', '')));
@@ -70,6 +109,10 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('attendance-punch', function (Request $request): Limit {
             return Limit::perMinute(10)->by((string) ($request->user()?->id ?? $request->ip()));
+        });
+
+        RateLimiter::for('server-info', function (Request $request): Limit {
+            return Limit::perMinute(30)->by($request->ip());
         });
 
         Sanctum::authenticateAccessTokensUsing(

@@ -19,6 +19,7 @@ class EmployeeDevice extends Model
         'device_identifier',
         'platform',
         'device_name',
+        'fcm_token',
         'status',
         'registered_at',
         'last_used_at',

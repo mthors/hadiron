@@ -589,3 +589,125 @@ it('rate limits /api/v1/auth/login after 5 attempts', function () {
         'password' => 'wrong-password',
     ])->assertStatus(429);
 });
+
+it('returns public server-info and authenticated employee profile and schedule without basic_salary', function () {
+    [$employee, $device, $schedule] = createAttendanceApiFixture();
+
+    \App\Domain\Employees\Models\EmploymentRecord::create([
+        'employee_id' => $employee->id,
+        'employment_type' => 'PERMANENT',
+        'contract_number' => 'PKWTT-M4-1',
+        'start_date' => '2026-01-01',
+        'basic_salary' => 12000000,
+        'status' => 'ACTIVE',
+    ]);
+
+    $this->getJson('/api/v1/server-info')
+        ->assertOk()
+        ->assertJsonPath('success', true)
+        ->assertJsonPath('data.api_version', 'v1')
+        ->assertJsonPath('data.timezone', 'Asia/Jakarta');
+
+    $token = $employee->user->createToken('mobile')->plainTextToken;
+
+    $profileRes = $this->withHeader('Authorization', 'Bearer '.$token)
+        ->getJson('/api/v1/employee/profile')
+        ->assertOk()
+        ->assertJsonPath('data.employee_number', 'EMP-M3-001');
+
+    expect(json_encode($profileRes->json()))->not->toContain('basic_salary');
+    expect(json_encode($profileRes->json()))->not->toContain('12000000');
+
+    $this->withHeader('Authorization', 'Bearer '.$token)
+        ->getJson('/api/v1/employee/schedule')
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.id', $schedule->id);
+});
+
+it('resolves open overnight prior-day schedule on /attendance/today and rejects foreign schedule_id', function () {
+    [$employee, $device, $todaySchedule, $location, $department, $position] = createAttendanceApiFixture();
+    $token = $employee->user->createToken('mobile')->plainTextToken;
+
+    $yesterday = CarbonImmutable::now('Asia/Jakarta')->subDay()->toDateString();
+    $nightShift = Shift::create([
+        'name' => 'Night',
+        'start_time' => '23:00:00',
+        'end_time' => '07:00:00',
+        'break_duration_minutes' => 60,
+        'grace_period_minutes' => 15,
+        'required_work_minutes' => 420,
+        'applicable_weekdays' => [1, 2, 3, 4, 5, 6, 7],
+        'is_overnight' => true,
+        'is_active' => true,
+    ]);
+
+    $openPriorSchedule = EmployeeSchedule::create([
+        'employee_id' => $employee->id,
+        'shift_id' => $nightShift->id,
+        'work_location_id' => $location->id,
+        'work_date' => $yesterday,
+        'schedule_status' => ScheduleStatus::PUBLISHED,
+        'published_at' => now(),
+        'created_by' => $employee->user_id,
+    ]);
+
+    AttendanceEvent::create([
+        'employee_id' => $employee->id,
+        'employee_schedule_id' => $openPriorSchedule->id,
+        'work_location_id' => $location->id,
+        'device_id' => $device->id,
+        'event_type' => AttendanceEventType::CLOCK_IN,
+        'source' => AttendanceSource::MOBILE,
+        'server_recorded_at' => now()->subHours(6),
+        'idempotency_key' => 'open-prior-in',
+        'validation_status' => ValidationStatus::ACCEPTED,
+    ]);
+
+    $todayRes = $this->withHeader('Authorization', 'Bearer '.$token)
+        ->getJson('/api/v1/attendance/today')
+        ->assertOk()
+        ->assertJsonPath('data.schedule.id', $openPriorSchedule->id)
+        ->assertJsonPath('data.work_date', $yesterday);
+
+    $nonce = $todayRes->json('data.challenge_nonce');
+
+    // Foreign employee's schedule_id must be rejected
+    $otherEmployee = app(CreateEmployeeAction::class)->execute([
+        'employee_number' => 'EMP-FOREIGN-1',
+        'first_name' => 'Foreign',
+        'last_name' => 'User',
+        'email' => 'foreign@example.com',
+        'phone' => '081200000888',
+        'department_id' => $department->id,
+        'position_id' => $position->id,
+        'primary_work_location_id' => $location->id,
+        'employment_status' => EmploymentStatus::ACTIVE->value,
+        'hire_date' => '2026-01-01',
+    ], createUserAccount: true);
+
+    $foreignSchedule = EmployeeSchedule::create([
+        'employee_id' => $otherEmployee->id,
+        'shift_id' => $nightShift->id,
+        'work_location_id' => $location->id,
+        'work_date' => CarbonImmutable::now('Asia/Jakarta')->toDateString(),
+        'schedule_status' => ScheduleStatus::PUBLISHED,
+        'published_at' => now(),
+        'created_by' => $employee->user_id,
+    ]);
+
+    $this->withHeader('Authorization', 'Bearer '.$token)
+        ->post('/api/v1/attendance/clock-in', [
+            'selfie' => makeFakeSelfie('foreign-sched.jpg', 55),
+            'latitude' => -6.2087634,
+            'longitude' => 106.8455990,
+            'gps_accuracy_meters' => 10,
+            'idempotency_key' => 'idem-foreign-sched',
+            'challenge_nonce' => $nonce,
+            'device_id' => $device->id,
+            'schedule_id' => $foreignSchedule->id,
+        ], ['Accept' => 'application/json'])
+        ->assertStatus(422);
+
+    expect(AttendanceEvent::where('idempotency_key', 'idem-foreign-sched')->exists())->toBeFalse();
+});

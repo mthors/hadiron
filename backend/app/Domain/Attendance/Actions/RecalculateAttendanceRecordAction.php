@@ -2,9 +2,11 @@
 
 namespace App\Domain\Attendance\Actions;
 
+use App\Domain\Attendance\Enums\AdjustmentStatus;
 use App\Domain\Attendance\Enums\AttendanceEventType;
 use App\Domain\Attendance\Enums\AttendanceStatus;
 use App\Domain\Attendance\Enums\ValidationStatus;
+use App\Domain\Attendance\Models\AttendanceAdjustment;
 use App\Domain\Attendance\Models\AttendanceEvent;
 use App\Domain\Attendance\Models\AttendanceRecord;
 use App\Domain\Organization\Models\Company;
@@ -89,12 +91,68 @@ class RecalculateAttendanceRecordAction
             ->where('work_date', $workDateStr)
             ->first();
 
+        $approvedAdjustment = $existing === null
+            ? null
+            : AttendanceAdjustment::query()
+                ->where('attendance_record_id', $existing->id)
+                ->where('status', AdjustmentStatus::APPROVED->value)
+                ->orderByDesc('reviewed_at')
+                ->first();
+
+        $effectiveClockInAt = $clockInEvent?->server_recorded_at;
+        $effectiveClockOutAt = $clockOutEvent?->server_recorded_at;
+
+        if ($approvedAdjustment !== null) {
+            $proposed = $approvedAdjustment->proposed_values ?? [];
+
+            if (! empty($proposed['actual_clock_in_at'])) {
+                $effectiveClockInAt = CarbonImmutable::parse($proposed['actual_clock_in_at'])->utc();
+            }
+
+            if (! empty($proposed['actual_clock_out_at'])) {
+                $effectiveClockOutAt = CarbonImmutable::parse($proposed['actual_clock_out_at'])->utc();
+            }
+
+            if ($effectiveClockInAt !== null) {
+                $clockInLocal = CarbonImmutable::instance($effectiveClockInAt)->setTimezone($timezone);
+                $graceCutoff = $shiftStartLocal->addMinutes($shift->grace_period_minutes);
+                $lateMinutes = $clockInLocal->gt($graceCutoff)
+                    ? (int) $shiftStartLocal->diffInMinutes($clockInLocal)
+                    : 0;
+
+                if ($effectiveClockOutAt === null) {
+                    $status = AttendanceStatus::INCOMPLETE;
+                } else {
+                    $clockOutLocal = CarbonImmutable::instance($effectiveClockOutAt)->setTimezone($timezone);
+                    $earlyDepartureMinutes = $clockOutLocal->lt($shiftEndLocal)
+                        ? (int) $clockOutLocal->diffInMinutes($shiftEndLocal)
+                        : 0;
+                    $grossMinutes = max(0, (int) $clockInLocal->diffInMinutes($clockOutLocal, false));
+                    $workedMinutes = $grossMinutes > $shift->break_duration_minutes
+                        ? $grossMinutes - $shift->break_duration_minutes
+                        : $grossMinutes;
+
+                    if ($lateMinutes > 0) {
+                        $status = AttendanceStatus::LATE;
+                    } elseif ($earlyDepartureMinutes > 0) {
+                        $status = AttendanceStatus::EARLY_DEPARTURE;
+                    } else {
+                        $status = AttendanceStatus::PRESENT;
+                    }
+                }
+            }
+
+            if (! empty($proposed['attendance_status'])) {
+                $status = AttendanceStatus::from($proposed['attendance_status']);
+            }
+        }
+
         $attributes = [
             'employee_schedule_id' => $schedule->id,
             'clock_in_event_id' => $clockInEvent?->id,
             'clock_out_event_id' => $clockOutEvent?->id,
-            'actual_clock_in_at' => $clockInEvent?->server_recorded_at,
-            'actual_clock_out_at' => $clockOutEvent?->server_recorded_at,
+            'actual_clock_in_at' => $effectiveClockInAt,
+            'actual_clock_out_at' => $effectiveClockOutAt,
             'late_minutes' => $lateMinutes,
             'early_departure_minutes' => $earlyDepartureMinutes,
             'worked_minutes' => $workedMinutes,

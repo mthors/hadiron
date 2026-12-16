@@ -10,6 +10,7 @@ use App\Domain\Attendance\Models\AttendanceEvidence;
 use App\Domain\Attendance\Models\AttendanceRecord;
 use App\Domain\Attendance\Services\AttendanceNonceService;
 use App\Domain\Attendance\Services\GeofenceValidatorService;
+use App\Domain\Notifications\Notifications\AttendanceRecordedNotification;
 use App\Domain\Employees\Enums\DeviceStatus;
 use App\Domain\Employees\Models\Employee;
 use App\Domain\Employees\Models\EmployeeDevice;
@@ -85,7 +86,7 @@ class RecordAttendanceAction
         }
 
         try {
-            return DB::transaction(function () use (
+            $result = DB::transaction(function () use (
                 $employee,
                 $eventType,
                 $latitude,
@@ -247,6 +248,13 @@ class RecordAttendanceAction
             Storage::disk('private')->delete($storagePath);
             throw $e;
         }
+
+        if (! $result['idempotent_replay']) {
+            $employee->loadMissing('user');
+            $employee->user?->notify(new AttendanceRecordedNotification($result['event']));
+        }
+
+        return $result;
     }
 
     private function isDuplicateSelfieChecksum(string $employeeId, string $checksum): bool
