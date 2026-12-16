@@ -1,11 +1,14 @@
 <?php
 
 use App\Domain\Reporting\Models\ReportExport;
+use App\Http\Controllers\HealthController;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 
 Route::get('/', fn () => redirect('/admin'));
+
+Route::get('/health', HealthController::class)->name('health');
 
 Route::get('/exports/{reportExport}/download', function (ReportExport $reportExport) {
     Gate::authorize('download', $reportExport);

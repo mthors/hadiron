@@ -9,9 +9,11 @@ use App\Http\Controllers\Api\V1\LeaveController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\OvertimeController;
 use App\Http\Controllers\Api\V1\ServerInfoController;
+use App\Http\Controllers\HealthController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->name('api.v1.')->group(function () {
+    Route::get('/health', HealthController::class)->name('health');
     Route::get('/server-info', ServerInfoController::class)
         ->middleware('throttle:server-info')
         ->name('server-info');
